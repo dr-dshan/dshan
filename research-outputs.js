@@ -52,9 +52,32 @@
       return response.json();
     })
     .then(data => {
+      const papers = Array.isArray(data?.papers) ? data.papers : [];
+      const covers = [];
+      const press = [];
+      for (const paper of papers) {
+        if (!paper || typeof paper.title !== "string" || !paper.title.trim()) continue;
+        if (paper.coverImage) {
+          const alt = typeof paper.coverAlt === "string" && paper.coverAlt.trim();
+          covers.push({
+            title: paper.title,
+            url: paper.url,
+            image: paper.coverImage,
+            alt: alt || "Journal cover for " + paper.title,
+            note: paper.coverNote
+          });
+        }
+        if (paper.mediaUrl) {
+          const title = typeof paper.mediaTitle === "string" && paper.mediaTitle.trim();
+          press.push({ title: title || paper.title, url: paper.mediaUrl, note: paper.mediaNote });
+        }
+      }
+      const additions = { covers, press };
+
       for (const section of highlights.querySelectorAll("[data-output-group]")) {
         const group = section.dataset.outputGroup;
-        const items = Array.isArray(data?.[group]) ? data[group] : [];
+        const existing = Array.isArray(data?.[group]) ? data[group] : [];
+        const items = [...existing, ...(additions[group] || [])];
         const rows = items.map(item => renderItem(item, group !== "press")).filter(Boolean);
         if (!rows.length) continue;
         section.querySelector("ul").append(...rows);

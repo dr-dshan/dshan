@@ -1,0 +1,180 @@
+function client() {
+  const endpoint = '/api/publications-admin';
+  const form = document.querySelector('form');
+  const list = document.querySelector('#publication-list');
+  const search = document.querySelector('#search');
+  const filter = document.querySelector('#filter');
+  const status = document.querySelector('#message');
+  const remove = document.querySelector('#remove');
+  const editorTitle = document.querySelector('#editor-title');
+  const currentCover = document.querySelector('#current-cover');
+  const save = form.querySelector('[type="submit"]');
+  const reload = document.querySelector('#reload');
+  const add = document.querySelector('#add');
+  const categoryNames = {peer:'Peer-reviewed',prep:'Under Review & In Preparation'};
+  const fields = ['category','title','authors','venue','status','doi','url',
+    'coverImage','coverAlt','coverNote','mediaUrl','mediaTitle','mediaNote'];
+  let revision;
+  let entries = [];
+  let selected;
+  let busy = false;
+  let dirty = false;
+
+  function parse(row) {
+    const doc = new DOMParser().parseFromString(row.html,'text/html');
+    const text = selector => doc.querySelector(selector)?.textContent.replace(/\s+/g,' ').trim() || '';
+    return {...row.extras,id:row.id,category:row.category,title:text('.pub-title'),authors:text('.pub-authors'),
+      venue:text('.pub-journal'),status:text('.pub-status').replace(/^\((.*)\)$/,'$1'),
+      doi:text('.pub-doi a'),url:doc.querySelector('.pub-title a')?.getAttribute('href') || ''};
+  }
+  function syncControls() {
+    save.disabled = busy || !revision;
+    remove.disabled = busy || !revision || !selected;
+    add.disabled = reload.disabled = busy;
+    for (const button of list.querySelectorAll('button')) button.disabled = busy;
+  }
+  function drawList() {
+    list.replaceChildren();
+    const query = search.value.trim().toLowerCase();
+    for (const entry of entries) {
+      if (filter.value && entry.category !== filter.value) continue;
+      if (query && !(entry.title + ' ' + entry.authors + ' ' + entry.status).toLowerCase().includes(query)) continue;
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = entry.title;
+      button.disabled = busy;
+      if (entry.id === selected?.id) button.setAttribute('aria-current','true');
+      button.addEventListener('click', () => {
+        if (!dirty || confirm('Discard the current unsaved edits?')) select(entry);
+      });
+      const group = document.createElement('small');
+      group.textContent = [categoryNames[entry.category], entry.status].filter(Boolean).join(' · ');
+      item.append(button,group);
+      list.append(item);
+    }
+    if (!list.children.length) {
+      const item = document.createElement('li');
+      item.textContent = 'No matching publications.';
+      list.append(item);
+    }
+  }
+  function select(entry) {
+    selected = entry;
+    form.reset();
+    for (const name of fields) form.elements[name === 'status' ? 'paperStatus' : name].value = entry?.[name] || (name === 'category' ? (filter.value || 'peer') : '');
+    editorTitle.textContent = entry ? 'Edit publication' : 'New publication';
+    currentCover.textContent = entry?.coverImage ? 'Current cover · ' + entry.coverImage : '';
+    dirty = false;
+    drawList();
+    syncControls();
+  }
+  async function request(options) {
+    const response = await fetch(endpoint, options);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw Error(data.error || 'The request failed (HTTP ' + response.status + ').');
+    return data;
+  }
+  async function load() {
+    busy = true;
+    syncControls();
+    try {
+      const data = await request();
+      revision = data.revision;
+      entries = data.rows.map(parse);
+      select(undefined);
+      status.textContent = entries.length + ' publications loaded.';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      busy = false;
+      syncControls();
+    }
+  }
+  async function publish(deleting) {
+    const values = Object.fromEntries(fields.map(name => [name,form.elements[name === 'status' ? 'paperStatus' : name].value]));
+    const file = form.elements.coverFile.files[0];
+    const body = new FormData();
+    body.set('publication',JSON.stringify({...values,revision,id:selected?.id,remove:deleting,
+      preserveAuthors:!!selected && values.authors.trim() === selected.authors,
+      preserveTitle:!!selected && values.title.trim() === selected.title && values.url.trim() === selected.url}));
+    if (file && !deleting) body.set('coverFile',file);
+    busy = true;
+    syncControls();
+    status.textContent = 'Saving to GitHub…';
+    try {
+      const result = await request({method:'POST',body,headers:{'X-Publications-Editor':'1'}});
+      revision = undefined;
+      dirty = false;
+      await load();
+      status.textContent = 'Saved to GitHub (' + result.commit.slice(0,7) + '). The public page updates after GitHub Pages deploys.';
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      busy = false;
+      syncControls();
+    }
+  }
+  form.addEventListener('input',()=>{dirty=true});
+  form.addEventListener('submit',event=>{event.preventDefault();if(!busy) publish(false)});
+  remove.addEventListener('click',()=>{
+    if (!busy && selected && confirm('Remove this publication from the public list?')) publish(true);
+  });
+  add.addEventListener('click',()=>{if(!dirty || confirm('Discard the current unsaved edits?')) select(undefined)});
+  reload.addEventListener('click',()=>{if(!dirty || confirm('Discard the current unsaved edits?')) load()});
+  search.addEventListener('input',drawList);
+  filter.addEventListener('change',drawList);
+  window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue=''}});
+  load();
+}
+
+export function adminHtml(nonce) {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Manage Publications | AED Lab</title>
+<style nonce="${nonce}">
+*{box-sizing:border-box}body{margin:0;color:#102039;background:#f4f7f9;font:1rem/1.55 system-ui,sans-serif}main{max-width:76rem;margin:auto;padding:clamp(1rem,3vw,2rem)}
+h1,h2{font-family:Georgia,serif;line-height:1.2;margin:.4em 0}h1{font-size:clamp(2rem,4vw,3rem)}h2{font-size:1.45rem}a{color:#075675}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:1.25rem;align-items:start}.panel{padding:1rem;background:#fff;border:1px solid #d6e0e6}
+.actions{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem}label{display:grid;gap:.25rem;margin:.55rem 0;font-weight:600}input,select,textarea,button{font:inherit}
+input,select,textarea{width:100%;padding:.45rem .55rem;border:1px solid #8fa2af;border-radius:2px;color:inherit;background:#fff}textarea{min-height:4.75rem}
+button{cursor:pointer;border:1px solid #8399a5;padding:.45rem .65rem;background:#fff;color:#132f43;border-radius:2px}button:disabled{opacity:.55;cursor:default}
+button[type=submit]{background:#075675;color:#fff;border-color:#075675}#remove{color:#8a2434}#publication-list{list-style:none;padding:0;margin:.8rem 0 0;max-height:38rem;overflow:auto}
+#publication-list li{padding:.55rem 0;border-top:1px solid #d6e0e6}#publication-list button{display:block;width:100%;text-align:left;border:0;padding:.3rem;line-height:1.35}#publication-list button[aria-current]{background:#eaf2f6}
+small,#current-cover{display:block;color:#425d70;overflow-wrap:anywhere}fieldset{border:1px solid #d6e0e6;margin:1rem 0;padding:.5rem .75rem}legend{font-weight:600}
+#message{min-height:1.6em} :focus-visible{outline:2px solid #188294;outline-offset:2px}@media(max-width:720px){.layout{grid-template-columns:1fr}#publication-list{max-height:15rem}}
+</style></head><body><main>
+<a href="https://dshanlab.org/publications.html">Back to Research Outputs</a><h1>Manage Publications</h1>
+<p id="message" role="status" aria-live="polite">Loading publications…</p>
+<div class="layout">
+<section class="panel" aria-labelledby="list-title"><h2 id="list-title">Publications</h2>
+<div class="actions"><button id="add" type="button">New publication</button><button id="reload" type="button">Reload list</button></div>
+<label>Search<input id="search" type="search"></label>
+<label>Category<select id="filter"><option value="">All publications</option><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option></select></label>
+<ul id="publication-list"></ul></section>
+<section class="panel" aria-labelledby="editor-title"><h2 id="editor-title">New publication</h2>
+<form>
+<label>Category<select name="category"><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option></select></label>
+<label>Title<input name="title" required maxlength="600"></label>
+<label>Authors<textarea name="authors" maxlength="4000"></textarea></label>
+<label>Journal or citation details<input name="venue" maxlength="600"></label>
+<label>Status<input name="paperStatus" list="statuses" maxlength="600"></label>
+<datalist id="statuses"><option value="In preparation"><option value="Submitted"><option value="Under review"><option value="Accepted"><option value="Published"></datalist>
+<label>DOI<input name="doi" maxlength="600"></label>
+<label>Publication link<input name="url" type="url" maxlength="2000"></label>
+<fieldset><legend>Cover Image (optional)</legend>
+<label>Upload cover image<input name="coverFile" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<small>JPG, PNG, or WebP · up to 4 MB. A DOI or publication link is required for a cover.</small>
+<label>Cover image path or URL<input name="coverImage" maxlength="2000"></label><small id="current-cover"></small>
+<label>Image description<input name="coverAlt" maxlength="600"></label>
+<label>Cover note<input name="coverNote" maxlength="600" placeholder="Inside Cover · Journal name"></label>
+</fieldset>
+<fieldset><legend>Media Coverage (optional)</legend>
+<label>Media coverage link<input name="mediaUrl" type="url" maxlength="2000"></label>
+<label>Article title<input name="mediaTitle" maxlength="600"></label>
+<label>Outlet or date<input name="mediaNote" maxlength="600"></label>
+</fieldset>
+<div class="actions"><button type="submit" disabled>Save and publish</button><button id="remove" type="button" disabled>Remove publication</button></div>
+</form></section></div></main><script nonce="${nonce}">(${client.toString()})();</script></body></html>`;
+}
+
