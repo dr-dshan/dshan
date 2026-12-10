@@ -18,6 +18,9 @@ function client() {
   const listTitle = document.querySelector('#list-title');
   const statusField = form.elements.paperStatus;
   const authorField = form.elements.authors;
+  const mediaList = form.querySelector('#media-links');
+  const addMedia = form.querySelector('#add-media');
+  const mediaTemplate = form.querySelector('#media-link-template');
   const authorControls = form.querySelectorAll('[data-author-mark]');
   const currentCover = document.querySelector('#current-cover');
   const save = form.querySelector('[type="submit"]');
@@ -27,7 +30,7 @@ function client() {
   const categoryNames = {peer:'Peer-reviewed',prep:'Under Review & In Preparation',book:'Book Chapters',
     invited:'Conference Invited Talks',seminars:'Seminars, Colloquiums, Workshops, and Schools',contributed:'Contributed Talks'};
   const fields = ['category','title','authors','venue','event','organizer','status','doi','url',
-    'coverImage','coverAlt','coverNote','mediaUrl','mediaTitle','mediaNote'];
+    'coverImage','coverAlt','coverNote'];
   let revision;
   let entries = [];
   let selected;
@@ -55,6 +58,8 @@ function client() {
   function syncControls() {
     save.disabled = busy || !revision;
     for (const button of authorControls) button.disabled = busy;
+    addMedia.disabled = busy;
+    for (const button of mediaList.querySelectorAll('button')) button.disabled = busy;
     remove.disabled = busy || !revision || !selected;
     add.disabled = reload.disabled = busy;
     for (const button of navigation) button.disabled = busy;
@@ -93,9 +98,26 @@ function client() {
     form.querySelector('#venue-label').textContent = isTalk ? 'Venue and date' :
       (category === 'book' ? 'Book title and citation details' : 'Journal or citation details');
   }
+  function appendMedia(item = {}) {
+    const row = mediaTemplate.content.firstElementChild.cloneNode(true);
+    const outlet = row.querySelector('[data-media-outlet]');
+    outlet.value = item.outlet || '';
+    row.querySelector('[data-media-url]').value = item.url || '';
+    row.querySelector('button').addEventListener('click', () => {
+      row.remove();
+      dirty = true;
+      addMedia.focus();
+    });
+    mediaList.append(row);
+    return outlet;
+  }
   function select(entry) {
     selected = entry;
     form.reset();
+    mediaList.replaceChildren();
+    const media = Array.isArray(entry?.mediaCoverage) ? entry.mediaCoverage :
+      (entry?.mediaUrl ? [{url:entry.mediaUrl}] : []);
+    for (const item of media) appendMedia(item);
     for (const name of fields) {
       const field = form.elements[name === 'status' ? 'paperStatus' : name];
       field.value = entry?.[name] || (name === 'category' ? sections[area].initial : '');
@@ -142,7 +164,10 @@ function client() {
     const values = Object.fromEntries(fields.map(name => [name,form.elements[name === 'status' ? 'paperStatus' : name].value]));
     const file = form.elements.coverFile.files[0];
     const body = new FormData();
-    body.set('publication',JSON.stringify({...values,revision,id:selected?.id,remove:deleting,
+    const mediaCoverage = [...mediaList.children].map(row => ({
+      outlet:row.querySelector('[data-media-outlet]').value, url:row.querySelector('[data-media-url]').value,
+    }));
+    body.set('publication',JSON.stringify({...values,mediaCoverage,revision,id:selected?.id,remove:deleting,
       preserveAuthors:!!selected && values.authors.trim() === selected.authors,
       preserveTitle:!!selected && values.title.trim() === selected.title && values.url.trim() === selected.url}));
     if (file && !deleting) body.set('coverFile',file);
@@ -202,6 +227,10 @@ function client() {
       authorField.focus();
     });
   }
+  addMedia.addEventListener('click', () => {
+    dirty = true;
+    appendMedia().focus();
+  });
   form.addEventListener('input',()=>{dirty=true});
   form.elements.category.addEventListener('change',syncCategory);
   form.addEventListener('submit',event=>{event.preventDefault();if(!busy) publish(false)});
@@ -240,7 +269,7 @@ button{cursor:pointer;border:1px solid #8399a5;padding:.45rem .65rem;background:
 button[type=submit]{background:#075675;color:#fff;border-color:#075675}#remove{color:#8a2434}#publication-list{list-style:none;padding:0;margin:.8rem 0 0;max-height:38rem;overflow:auto}
 #publication-list li{padding:.55rem 0;border-top:1px solid #d6e0e6}#publication-list button{display:block;width:100%;text-align:left;border:0;padding:.3rem;line-height:1.35}#publication-list button[aria-current]{background:#eaf2f6}
 small,#current-cover{display:block;color:#425d70;overflow-wrap:anywhere}fieldset{border:1px solid #d6e0e6;margin:1rem 0;padding:.5rem .75rem}legend{font-weight:600}
-.management-nav{margin:.8rem 0 1rem}.management-nav button[aria-pressed=true]{border-color:#075675;background:#eaf2f6;font-weight:600}#message{min-height:1.6em} :focus-visible{outline:2px solid #188294;outline-offset:2px}@media(max-width:720px){.layout{grid-template-columns:1fr}#publication-list{max-height:15rem}}
+.management-nav{margin:.8rem 0 1rem}.management-nav button[aria-pressed=true]{border-color:#075675;background:#eaf2f6;font-weight:600}.media-link{padding:.45rem 0 .75rem;border-bottom:1px solid #d6e0e6;margin:0 0 .65rem}#message{min-height:1.6em} :focus-visible{outline:2px solid #188294;outline-offset:2px}@media(max-width:720px){.layout{grid-template-columns:1fr}#publication-list{max-height:15rem}}
 </style></head><body><main>
 <a href="https://dshanlab.org/publications.html">Back to Research Outputs</a><h1>Manage Publications</h1>
 <nav class="actions management-nav" aria-label="Manage research outputs">
@@ -281,9 +310,15 @@ small,#current-cover{display:block;color:#425d70;overflow-wrap:anywhere}fieldset
 <label>Cover note<input name="coverNote" maxlength="600" placeholder="Inside Cover · Journal name"></label>
 </fieldset>
 <fieldset><legend>Media Coverage (optional)</legend>
-<label>Media coverage link<input name="mediaUrl" type="url" maxlength="2000"></label>
-<label>Article title<input name="mediaTitle" maxlength="600"></label>
-<label>Outlet or date<input name="mediaNote" maxlength="600"></label>
+<div id="media-links"></div>
+<button id="add-media" type="button">Add media link</button>
+<template id="media-link-template">
+  <div class="media-link">
+    <label>Media outlet<input data-media-outlet maxlength="160"></label>
+    <label>Article URL<input data-media-url type="url" maxlength="2000"></label>
+    <button type="button">Remove link</button>
+  </div>
+</template>
 </fieldset>
 <div class="actions"><button type="submit" disabled>Save and publish</button><button id="remove" type="button" disabled>Remove publication</button></div>
 </form></section></div></main><script nonce="${nonce}">(${client.toString()})();</script></body></html>`;

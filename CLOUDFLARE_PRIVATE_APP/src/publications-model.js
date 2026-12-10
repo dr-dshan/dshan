@@ -48,6 +48,23 @@ function field(data, name, limit = 600) {
   if (value.length > limit) throw new InputError(name + ' is too long.');
   return value;
 }
+function parseMedia(data) {
+  const rows = Array.isArray(data.mediaCoverage)
+    ? data.mediaCoverage : [{url:data.mediaUrl}];
+  const result = new Map();
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const outlet = field(row, 'outlet', 160);
+    const raw = field(row, 'url', 2000);
+    if (!raw) {
+      if (outlet) throw new InputError('Enter the article URL for ' + outlet + '.');
+      continue;
+    }
+    const url = link(raw, 'Media coverage');
+    if (!result.has(url)) result.set(url, {url, outlet:outlet || new URL(url).hostname.replace(/^www\./i, '')});
+  }
+  return [...result.values()];
+}
 export function publicationInput(data) {
   if (!Object.hasOwn(pages, data.category)) throw new InputError('Choose a publication category.');
   const title = field(data, 'title');
@@ -73,9 +90,7 @@ export function publicationInput(data) {
     coverImage: link(field(data, 'coverImage', 2000), 'Cover image', true),
     coverAlt: field(data, 'coverAlt'),
     coverNote: field(data, 'coverNote'),
-    mediaUrl: link(field(data, 'mediaUrl', 2000), 'Media coverage'),
-    mediaTitle: field(data, 'mediaTitle'),
-    mediaNote: field(data, 'mediaNote'),
+    mediaCoverage: parseMedia(data),
     preserveAuthors: data.preserveAuthors === true,
     preserveTitle: data.preserveTitle === true,
   };
@@ -122,9 +137,10 @@ export function changePublication(html, outputs, action) {
   const original = source?.[index];
   const id = uuid.test(action.id || '') ? action.id : crypto.randomUUID();
   const paper = action.paper;
-  const metadata = Array.isArray(outputs.papers) ? [...outputs.papers] : [];
-  const metadataIndex = metadata.findIndex(item => item?.id === id);
-  if (metadataIndex >= 0) metadata.splice(metadataIndex, 1);
+  const stored = Array.isArray(outputs.papers) ? outputs.papers : [];
+  const belongsToPaper = item => item?.id === id || item?.publicationId === id;
+  const metadataIndex = stored.findIndex(belongsToPaper);
+  const metadata = stored.filter(item => !belongsToPaper(item));
   if (action.remove) {
     source.splice(index, 1);
   } else {
@@ -135,9 +151,15 @@ export function changePublication(html, outputs, action) {
       if (source) source.splice(index, 1);
       lists[paper.category].unshift(row);
     }
-    const { title, url, coverImage, coverAlt, coverNote, mediaUrl, mediaTitle, mediaNote } = paper;
-    if (coverImage || mediaUrl) metadata.splice(metadataIndex < 0 ? metadata.length : metadataIndex, 0,
-      { id, title, url, coverImage, coverAlt, coverNote, mediaUrl, mediaTitle, mediaNote });
+    const { title, url, coverImage, coverAlt, coverNote, mediaCoverage } = paper;
+    const toPublicMedia = item => item ? {mediaUrl:item.url, mediaTitle:item.outlet, mediaNote:item.url} : {};
+    if (coverImage || mediaCoverage.length) {
+      const [first, ...rest] = mediaCoverage;
+      const primary = {id,title,url,coverImage,coverAlt,coverNote,mediaCoverage,...toPublicMedia(first)};
+      // Additional records keep compatibility with the public site's one-link-per-record renderer.
+      const additional = rest.map(item => ({publicationId:id,title,...toPublicMedia(item)}));
+      metadata.splice(metadataIndex < 0 ? metadata.length : metadataIndex,0,primary,...additional);
+    }
   }
   const changed = {};
   for (const category of new Set([sourceCategory, paper?.category].filter(Boolean))) {
