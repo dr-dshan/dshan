@@ -56,13 +56,19 @@ export function publicationInput(data) {
   const doi = doiValue.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '');
   if (doi && !/^10\.\d{4,9}\/\S+$/i.test(doi)) throw new InputError('Enter the DOI or its doi.org URL.');
   const doiUrl = doi ? new URL('https://doi.org/' + doi.split('/').map(encodeURIComponent).join('/')).href : '';
+  const isArticle = ['peer', 'prep'].includes(data.category);
+  const status = field(data, 'status').replace(/^\((.*)\)$/, '$1').trim();
+  if (isArticle && !status) throw new InputError('Choose an article status.');
+  const published = /^(?:publish(?:ed)?|online published|published online)$/i.test(status);
+  const accepted = /^accepted(?: for publication)?$/i.test(status);
+  const category = isArticle ? (published || accepted ? 'peer' : 'prep') : data.category;
   return {
-    category: data.category, title, doi, doiUrl,
+    category, title, doi, doiUrl,
     authors: field(data, 'authors', 4000),
     venue: field(data, 'venue'),
     event: field(data, 'event'),
     organizer: field(data, 'organizer'),
-    status: field(data, 'status'),
+    status: isArticle && !published ? status : '',
     url: link(field(data, 'url', 2000), 'Publication link') || doiUrl,
     coverImage: link(field(data, 'coverImage', 2000), 'Cover image', true),
     coverAlt: field(data, 'coverAlt'),
@@ -92,7 +98,7 @@ function renderRow(paper, id, oldHtml) {
     paper.venue && '<span class="' + venueClass + '">' + escape(paper.venue) + '</span><br>',
     isTalk && paper.organizer && '<span class="pub-org">' + escape(paper.organizer) + '</span><br>',
     paper.status && '<span class="pub-status">(' + escape(paper.status.replace(/^\((.*)\)$/, '$1')) + ')</span><br>',
-    paper.doi && '<span class="pub-doi">DOI: <a href="' + escape(paper.doiUrl) + '">' + escape(paper.doi) + '</a></span>',
+    paper.doi && '<span class="pub-doi">DOI: <a href="' + escape(paper.doiUrl) + '" target="_blank" rel="noopener noreferrer">' + escape(paper.doi) + '</a></span>',
   ].filter(Boolean);
   return '<div class="pub" data-publication-id="' + id + '">\n' + lines.join('\n') + '\n</div>';
 }
@@ -144,6 +150,9 @@ export function changePublication(html, outputs, action) {
     } else if (!inserted && rows.length) {
       block = block.replace('</body>', rows.join('\n\n') + '\n</body>');
     }
+    block = block.replace(/(<span class="pub-doi">[^<]*<a\b)([^>]*)(>)/g,
+      (tag, open, attrs, close) => /\btarget\s*=/.test(attrs)
+        ? tag : open + attrs + ' target="_blank" rel="noopener noreferrer"' + close);
     changed[path] = page.slice(0, start) + block + page.slice(end);
     const stamp = new Intl.DateTimeFormat('en-US', {dateStyle:'long', timeZone:'Asia/Seoul'}).format(new Date());
     changed[pages[category]] = changed[pages[category]].replace(/(<div class="updated">)Last updated:[^<]+/,

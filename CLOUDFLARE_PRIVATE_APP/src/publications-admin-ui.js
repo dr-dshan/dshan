@@ -4,9 +4,19 @@ function client() {
   const list = document.querySelector('#publication-list');
   const search = document.querySelector('#search');
   const filter = document.querySelector('#filter');
+  const navigation = document.querySelectorAll('[data-management-area]');
+  const articleTypes = ['peer','prep'];
+  const sections = {
+    articles: { label:'Articles', types:articleTypes, initial:'prep' },
+    books: { label:'Book Chapters', types:['book'], initial:'book' },
+    talks: { label:'Talks & Presentations', types:['invited','seminars','contributed'], initial:'invited' },
+  };
+  let area = 'articles';
   const status = document.querySelector('#message');
   const remove = document.querySelector('#remove');
   const editorTitle = document.querySelector('#editor-title');
+  const listTitle = document.querySelector('#list-title');
+  const statusField = form.elements.paperStatus;
   const currentCover = document.querySelector('#current-cover');
   const save = form.querySelector('[type="submit"]');
   const reload = document.querySelector('#reload');
@@ -26,20 +36,24 @@ function client() {
     const doc = new DOMParser().parseFromString(row.html,'text/html');
     const text = selector => doc.querySelector(selector)?.textContent.replace(/\s+/g,' ').trim() || '';
     return {...row.extras,id:row.id,category:row.category,title:text('.pub-title'),authors:text('.pub-authors'),
-      venue:text('.pub-journal,.pub-book,.pub-venue'),event:text('.pub-event'),organizer:text('.pub-org'),status:text('.pub-status').replace(/^\((.*)\)$/,'$1'),
+      venue:text('.pub-journal,.pub-book,.pub-venue'),event:text('.pub-event'),organizer:text('.pub-org'),
+      status:text('.pub-status').replace(/^\((.*)\)$/,'$1') ||
+        (row.category === 'peer' ? (/\(accepted\)/i.test(text('.pub-journal')) ? 'Accepted' : 'Published') :
+          (row.category === 'prep' ? 'In preparation' : '')),
       doi:text('.pub-doi a'),url:doc.querySelector('.pub-title a')?.getAttribute('href') || ''};
   }
   function syncControls() {
     save.disabled = busy || !revision;
     remove.disabled = busy || !revision || !selected;
     add.disabled = reload.disabled = busy;
+    for (const button of navigation) button.disabled = busy;
     for (const button of list.querySelectorAll('button')) button.disabled = busy;
   }
   function drawList() {
     list.replaceChildren();
     const query = search.value.trim().toLowerCase();
     for (const entry of entries) {
-      if (filter.value === 'talks' ? !talkCategories.includes(entry.category) : (filter.value && entry.category !== filter.value)) continue;
+      if (!sections[area].types.includes(entry.category) || (area === 'articles' && filter.value && entry.category !== filter.value)) continue;
       if (query && !(entry.title + ' ' + entry.authors + ' ' + entry.status).toLowerCase().includes(query)) continue;
       const item = document.createElement('li');
       const button = document.createElement('button');
@@ -51,7 +65,7 @@ function client() {
         if (!dirty || confirm('Discard the current unsaved edits?')) select(entry);
       });
       const group = document.createElement('small');
-      group.textContent = [categoryNames[entry.category], entry.status].filter(Boolean).join(' · ');
+      group.textContent = [categoryNames[entry.category], /^published$/i.test(entry.status) ? '' : entry.status].filter(Boolean).join(' · ');
       item.append(button,group);
       list.append(item);
     }
@@ -71,9 +85,21 @@ function client() {
   function select(entry) {
     selected = entry;
     form.reset();
-    for (const name of fields) form.elements[name === 'status' ? 'paperStatus' : name].value = entry?.[name] || (name === 'category' ? (filter.value === 'talks' ? 'invited' : (filter.value || 'peer')) : '');
+    for (const name of fields) {
+      const field = form.elements[name === 'status' ? 'paperStatus' : name];
+      field.value = entry?.[name] || (name === 'category' ? sections[area].initial : '');
+    }
+    const article = area === 'articles';
+    form.querySelector('#article-status').hidden = !article;
+    statusField.required = article;
+    form.querySelector('#entry-category').hidden = area !== 'talks';
     syncCategory();
-    editorTitle.textContent = entry ? 'Edit publication' : 'New publication';
+    const name = area === 'articles' ? 'article' : (area === 'books' ? 'book chapter' : 'talk or presentation');
+    editorTitle.textContent = (entry ? 'Edit ' : 'New ') + name;
+    add.textContent = 'New ' + name;
+    listTitle.textContent = sections[area].label;
+    filter.closest('label').hidden = !article;
+    for (const button of navigation) button.setAttribute('aria-pressed',String(button.dataset.managementArea === area));
     currentCover.textContent = entry?.coverImage ? 'Current cover · ' + entry.coverImage : '';
     dirty = false;
     drawList();
@@ -133,6 +159,16 @@ function client() {
   });
   add.addEventListener('click',()=>{if(!dirty || confirm('Discard the current unsaved edits?')) select(undefined)});
   reload.addEventListener('click',()=>{if(!dirty || confirm('Discard the current unsaved edits?')) load()});
+  for (const button of navigation) {
+    button.addEventListener('click', () => {
+      const next = button.dataset.managementArea;
+      if (next === area || (dirty && !confirm('Discard the current unsaved edits?'))) return;
+      area = next;
+      search.value = '';
+      filter.value = '';
+      select(undefined);
+    });
+  }
   search.addEventListener('input',drawList);
   filter.addEventListener('change',drawList);
   window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue=''}});
@@ -153,26 +189,31 @@ button{cursor:pointer;border:1px solid #8399a5;padding:.45rem .65rem;background:
 button[type=submit]{background:#075675;color:#fff;border-color:#075675}#remove{color:#8a2434}#publication-list{list-style:none;padding:0;margin:.8rem 0 0;max-height:38rem;overflow:auto}
 #publication-list li{padding:.55rem 0;border-top:1px solid #d6e0e6}#publication-list button{display:block;width:100%;text-align:left;border:0;padding:.3rem;line-height:1.35}#publication-list button[aria-current]{background:#eaf2f6}
 small,#current-cover{display:block;color:#425d70;overflow-wrap:anywhere}fieldset{border:1px solid #d6e0e6;margin:1rem 0;padding:.5rem .75rem}legend{font-weight:600}
-#message{min-height:1.6em} :focus-visible{outline:2px solid #188294;outline-offset:2px}@media(max-width:720px){.layout{grid-template-columns:1fr}#publication-list{max-height:15rem}}
+.management-nav{margin:.8rem 0 1rem}.management-nav button[aria-pressed=true]{border-color:#075675;background:#eaf2f6;font-weight:600}#message{min-height:1.6em} :focus-visible{outline:2px solid #188294;outline-offset:2px}@media(max-width:720px){.layout{grid-template-columns:1fr}#publication-list{max-height:15rem}}
 </style></head><body><main>
 <a href="https://dshanlab.org/publications.html">Back to Research Outputs</a><h1>Manage Publications</h1>
+<nav class="actions management-nav" aria-label="Manage research outputs">
+<button type="button" data-management-area="articles" aria-pressed="true">Articles</button>
+<button type="button" data-management-area="books" aria-pressed="false">Book Chapters</button>
+<button type="button" data-management-area="talks" aria-pressed="false">Talks &amp; Presentations</button>
+</nav>
 <p id="message" role="status" aria-live="polite">Loading publications…</p>
 <div class="layout">
 <section class="panel" aria-labelledby="list-title"><h2 id="list-title">Publications</h2>
 <div class="actions"><button id="add" type="button">New publication</button><button id="reload" type="button">Reload list</button></div>
 <label>Search<input id="search" type="search"></label>
-<label>Category<select id="filter"><option value="">All publications</option><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option><option value="book">Book Chapters</option><option value="talks">Talks &amp; Presentations</option></select></label>
+<label>Category<select id="filter"><option value="">All publications</option><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option></select></label>
 <ul id="publication-list"></ul></section>
 <section class="panel" aria-labelledby="editor-title"><h2 id="editor-title">New publication</h2>
 <form>
-<label>Category<select name="category"><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option><option value="book">Book Chapters</option><optgroup label="Talks &amp; Presentations"><option value="invited">Conference Invited Talks</option><option value="seminars">Seminars, Colloquiums, Workshops, and Schools</option><option value="contributed">Contributed Talks</option></optgroup></select></label>
+<label id="entry-category" hidden>Presentation type<select name="category"><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option><option value="book">Book Chapters</option><optgroup label="Talks &amp; Presentations"><option value="invited">Conference Invited Talks</option><option value="seminars">Seminars, Colloquiums, Workshops, and Schools</option><option value="contributed">Contributed Talks</option></optgroup></select></label>
 <label>Title<input name="title" required maxlength="600"></label>
 <label>Authors<textarea name="authors" maxlength="4000"></textarea></label>
 <label data-talk-field hidden>Event<input name="event" maxlength="600"></label>
 <label><span id="venue-label">Journal or citation details</span><input name="venue" maxlength="600"></label>
 <label data-talk-field hidden>Organizer<input name="organizer" maxlength="600"></label>
-<label>Status<input name="paperStatus" list="statuses" maxlength="600"></label>
-<datalist id="statuses"><option value="In preparation"><option value="Submitted"><option value="Under review"><option value="Accepted"><option value="Published"></datalist>
+<label id="article-status">Status<input name="paperStatus" list="statuses" maxlength="600" required></label>
+<datalist id="statuses"><option value="In preparation"><option value="Submitted"><option value="Under review"><option value="In revision"><option value="Accepted"><option value="Published"></datalist>
 <label>DOI<input name="doi" maxlength="600"></label>
 <label>Publication link<input name="url" type="url" maxlength="2000"></label>
 <fieldset><legend>Cover Image (optional)</legend>
