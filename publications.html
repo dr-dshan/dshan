@@ -41,6 +41,7 @@
     }
   </style>
 
+  <link rel="stylesheet" href="./site-typography.css">
 </head>
 
 <body>
@@ -85,8 +86,19 @@
 
   <section class="container section">
 
-    <div class="kicker reveal">
-      Research Output
+    <div class="output-highlights" hidden>
+      <section data-output-group="featured" aria-labelledby="featured-outputs-heading" hidden>
+        <h2 id="featured-outputs-heading">Featured Research</h2>
+        <ul class="output-cards"></ul>
+      </section>
+      <section data-output-group="covers" aria-labelledby="cover-outputs-heading" hidden>
+        <h2 id="cover-outputs-heading">Journal Covers</h2>
+        <ul class="output-cards"></ul>
+      </section>
+      <section data-output-group="press" aria-labelledby="press-outputs-heading" hidden>
+        <h2 id="press-outputs-heading">Media Coverage</h2>
+        <ul class="output-press"></ul>
+      </section>
     </div>
 
     <h2 class="reveal">
@@ -288,5 +300,6 @@
 </script>
 
   <script src="./private-app-config.js"></script>
+  <script src="./research-outputs.js" defer></script>
 </body>
 </html>
