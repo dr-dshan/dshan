@@ -11,8 +11,10 @@ function client() {
   const save = form.querySelector('[type="submit"]');
   const reload = document.querySelector('#reload');
   const add = document.querySelector('#add');
-  const categoryNames = {peer:'Peer-reviewed',prep:'Under Review & In Preparation'};
-  const fields = ['category','title','authors','venue','status','doi','url',
+  const talkCategories = ['invited','seminars','contributed'];
+  const categoryNames = {peer:'Peer-reviewed',prep:'Under Review & In Preparation',book:'Book Chapters',
+    invited:'Conference Invited Talks',seminars:'Seminars, Colloquiums, Workshops, and Schools',contributed:'Contributed Talks'};
+  const fields = ['category','title','authors','venue','event','organizer','status','doi','url',
     'coverImage','coverAlt','coverNote','mediaUrl','mediaTitle','mediaNote'];
   let revision;
   let entries = [];
@@ -24,7 +26,7 @@ function client() {
     const doc = new DOMParser().parseFromString(row.html,'text/html');
     const text = selector => doc.querySelector(selector)?.textContent.replace(/\s+/g,' ').trim() || '';
     return {...row.extras,id:row.id,category:row.category,title:text('.pub-title'),authors:text('.pub-authors'),
-      venue:text('.pub-journal'),status:text('.pub-status').replace(/^\((.*)\)$/,'$1'),
+      venue:text('.pub-journal,.pub-book,.pub-venue'),event:text('.pub-event'),organizer:text('.pub-org'),status:text('.pub-status').replace(/^\((.*)\)$/,'$1'),
       doi:text('.pub-doi a'),url:doc.querySelector('.pub-title a')?.getAttribute('href') || ''};
   }
   function syncControls() {
@@ -37,7 +39,7 @@ function client() {
     list.replaceChildren();
     const query = search.value.trim().toLowerCase();
     for (const entry of entries) {
-      if (filter.value && entry.category !== filter.value) continue;
+      if (filter.value === 'talks' ? !talkCategories.includes(entry.category) : (filter.value && entry.category !== filter.value)) continue;
       if (query && !(entry.title + ' ' + entry.authors + ' ' + entry.status).toLowerCase().includes(query)) continue;
       const item = document.createElement('li');
       const button = document.createElement('button');
@@ -59,10 +61,18 @@ function client() {
       list.append(item);
     }
   }
+  function syncCategory() {
+    const category = form.elements.category.value;
+    const isTalk = talkCategories.includes(category);
+    for (const label of form.querySelectorAll('[data-talk-field]')) label.hidden = !isTalk;
+    form.querySelector('#venue-label').textContent = isTalk ? 'Venue and date' :
+      (category === 'book' ? 'Book title and citation details' : 'Journal or citation details');
+  }
   function select(entry) {
     selected = entry;
     form.reset();
-    for (const name of fields) form.elements[name === 'status' ? 'paperStatus' : name].value = entry?.[name] || (name === 'category' ? (filter.value || 'peer') : '');
+    for (const name of fields) form.elements[name === 'status' ? 'paperStatus' : name].value = entry?.[name] || (name === 'category' ? (filter.value === 'talks' ? 'invited' : (filter.value || 'peer')) : '');
+    syncCategory();
     editorTitle.textContent = entry ? 'Edit publication' : 'New publication';
     currentCover.textContent = entry?.coverImage ? 'Current cover · ' + entry.coverImage : '';
     dirty = false;
@@ -116,6 +126,7 @@ function client() {
     }
   }
   form.addEventListener('input',()=>{dirty=true});
+  form.elements.category.addEventListener('change',syncCategory);
   form.addEventListener('submit',event=>{event.preventDefault();if(!busy) publish(false)});
   remove.addEventListener('click',()=>{
     if (!busy && selected && confirm('Remove this publication from the public list?')) publish(true);
@@ -133,7 +144,7 @@ export function adminHtml(nonce) {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Manage Publications | AED Lab</title>
 <style nonce="${nonce}">
-*{box-sizing:border-box}body{margin:0;color:#102039;background:#f4f7f9;font:1rem/1.55 system-ui,sans-serif}main{max-width:76rem;margin:auto;padding:clamp(1rem,3vw,2rem)}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;color:#102039;background:#f4f7f9;font:1rem/1.55 system-ui,sans-serif}main{max-width:76rem;margin:auto;padding:clamp(1rem,3vw,2rem)}
 h1,h2{font-family:Georgia,serif;line-height:1.2;margin:.4em 0}h1{font-size:clamp(2rem,4vw,3rem)}h2{font-size:1.45rem}a{color:#075675}
 .layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr);gap:1.25rem;align-items:start}.panel{padding:1rem;background:#fff;border:1px solid #d6e0e6}
 .actions{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem}label{display:grid;gap:.25rem;margin:.55rem 0;font-weight:600}input,select,textarea,button{font:inherit}
@@ -150,14 +161,16 @@ small,#current-cover{display:block;color:#425d70;overflow-wrap:anywhere}fieldset
 <section class="panel" aria-labelledby="list-title"><h2 id="list-title">Publications</h2>
 <div class="actions"><button id="add" type="button">New publication</button><button id="reload" type="button">Reload list</button></div>
 <label>Search<input id="search" type="search"></label>
-<label>Category<select id="filter"><option value="">All publications</option><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option></select></label>
+<label>Category<select id="filter"><option value="">All publications</option><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option><option value="book">Book Chapters</option><option value="talks">Talks &amp; Presentations</option></select></label>
 <ul id="publication-list"></ul></section>
 <section class="panel" aria-labelledby="editor-title"><h2 id="editor-title">New publication</h2>
 <form>
-<label>Category<select name="category"><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option></select></label>
+<label>Category<select name="category"><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option><option value="book">Book Chapters</option><optgroup label="Talks &amp; Presentations"><option value="invited">Conference Invited Talks</option><option value="seminars">Seminars, Colloquiums, Workshops, and Schools</option><option value="contributed">Contributed Talks</option></optgroup></select></label>
 <label>Title<input name="title" required maxlength="600"></label>
 <label>Authors<textarea name="authors" maxlength="4000"></textarea></label>
-<label>Journal or citation details<input name="venue" maxlength="600"></label>
+<label data-talk-field hidden>Event<input name="event" maxlength="600"></label>
+<label><span id="venue-label">Journal or citation details</span><input name="venue" maxlength="600"></label>
+<label data-talk-field hidden>Organizer<input name="organizer" maxlength="600"></label>
 <label>Status<input name="paperStatus" list="statuses" maxlength="600"></label>
 <datalist id="statuses"><option value="In preparation"><option value="Submitted"><option value="Under review"><option value="Accepted"><option value="Published"></datalist>
 <label>DOI<input name="doi" maxlength="600"></label>

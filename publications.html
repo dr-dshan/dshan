@@ -42,6 +42,11 @@
   </style>
 
   <link rel="stylesheet" href="./site-typography.css">
+  <style>
+    .publication-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .65rem; }
+    .publication-settings { display: inline-grid; place-items: center; flex: 0 0 44px; min-height: 44px; color: #536879; }
+    .publication-settings:hover, .publication-settings:focus-visible { color: #075675; background: #eef4f7; }
+  </style>
 </head>
 
 <body>
@@ -101,11 +106,16 @@
       </section>
     </div>
 
-    <h2 class="reveal">
-      Publications &amp; Presentations
-    </h2>
-
-    <p><a href="#" data-private-route="/publications-admin"><u>Manage Publications</u></a></p>
+    <div class="publication-heading">
+      <h2 class="reveal">Publications &amp; Presentations</h2>
+      <a class="publication-settings" href="#" data-private-route="/publications-admin"
+         aria-label="Manage Publications" title="Manage Publications">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor"
+             stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4"/>
+        </svg>
+      </a>
+    </div>
 
     <div class="pub-tabs reveal">
 

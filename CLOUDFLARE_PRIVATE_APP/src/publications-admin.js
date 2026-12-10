@@ -73,9 +73,14 @@ function github(env) {
   }
   async function read() {
     const revision = (await api(ref)).object.sha;
-    const readText = async path => decode64((await api('/contents/' + path + '?ref=' + revision)).content);
-    const [peer, prep, outputs] = await Promise.all([readText(pages.peer), readText(pages.prep), readText(outputsPath)]);
-    return {revision, html:{peer,prep}, outputs:JSON.parse(outputs)};
+    const paths = [...new Set([...Object.values(pages), outputsPath])];
+    const entries = await Promise.all(paths.map(async path => {
+      const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+      return [path, decode64((await api('/contents/' + encodedPath + '?ref=' + revision)).content)];
+    }));
+    const files = Object.fromEntries(entries);
+    const html = Object.fromEntries(Object.entries(pages).map(([category, path]) => [category, files[path]]));
+    return {revision, html, outputs:JSON.parse(files[outputsPath])};
   }
   async function publish(revision, changes, image, message) {
     const parent = await api('/git/commits/' + revision);
