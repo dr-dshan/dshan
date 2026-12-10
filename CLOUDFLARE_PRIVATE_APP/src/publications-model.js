@@ -80,11 +80,21 @@ export function publicationInput(data) {
     preserveTitle: data.preserveTitle === true,
   };
 }
+function renderAuthorText(text) {
+  const superscripts = value => escape(value).replace(/[†‡*]+/g, marks => '<sup>' + marks + '</sup>');
+  let html = '';
+  let end = 0;
+  for (const match of text.matchAll(/\[\[([^\[\]\n]+)\]\]/g)) {
+    html += superscripts(text.slice(end, match.index)) + '<b class="me">' + superscripts(match[1]) + '</b>';
+    end = match.index + match[0].length;
+  }
+  return html + superscripts(text.slice(end));
+}
 function renderRow(paper, id, oldHtml) {
   const existingAuthors = oldHtml?.match(/<span class="pub-authors">[\s\S]*?<\/span>/)?.[0];
   const authors = paper.preserveAuthors && existingAuthors
     ? existingAuthors
-    : (paper.authors ? '<span class="pub-authors">' + escape(paper.authors) + '</span>' : '');
+    : (paper.authors ? '<span class="pub-authors">' + renderAuthorText(paper.authors) + '</span>' : '');
   const oldTitle = paper.preserveTitle && oldHtml?.match(/<span class="pub-title">([\s\S]*?)<\/span>/)?.[1];
   const title = oldTitle || (paper.url && paper.url !== paper.doiUrl
     ? '<a href="' + escape(paper.url) + '">' + escape(paper.title) + '</a>' : escape(paper.title));

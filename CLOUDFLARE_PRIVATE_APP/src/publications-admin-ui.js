@@ -17,6 +17,8 @@ function client() {
   const editorTitle = document.querySelector('#editor-title');
   const listTitle = document.querySelector('#list-title');
   const statusField = form.elements.paperStatus;
+  const authorField = form.elements.authors;
+  const authorControls = form.querySelectorAll('[data-author-mark]');
   const currentCover = document.querySelector('#current-cover');
   const save = form.querySelector('[type="submit"]');
   const reload = document.querySelector('#reload');
@@ -35,7 +37,15 @@ function client() {
   function parse(row) {
     const doc = new DOMParser().parseFromString(row.html,'text/html');
     const text = selector => doc.querySelector(selector)?.textContent.replace(/\s+/g,' ').trim() || '';
-    return {...row.extras,id:row.id,category:row.category,title:text('.pub-title'),authors:text('.pub-authors'),
+    const authorNotation = node => {
+      if (node.nodeType === 3) return node.nodeValue || '';
+      if (node.nodeType !== 1) return '';
+      if (node.tagName === 'BR') return ' ';
+      const inner = [...node.childNodes].map(authorNotation).join('');
+      return node.matches('b, strong, .me') ? '[[' + inner + ']]' : inner;
+    };
+    return {...row.extras,id:row.id,category:row.category,title:text('.pub-title'),
+      authors:authorNotation(doc.querySelector('.pub-authors') || doc.createElement('span')).replace(/\s+/g,' ').trim(),
       venue:text('.pub-journal,.pub-book,.pub-venue'),event:text('.pub-event'),organizer:text('.pub-org'),
       status:text('.pub-status').replace(/^\((.*)\)$/,'$1') ||
         (row.category === 'peer' ? (/\(accepted\)/i.test(text('.pub-journal')) ? 'Accepted' : 'Published') :
@@ -44,6 +54,7 @@ function client() {
   }
   function syncControls() {
     save.disabled = busy || !revision;
+    for (const button of authorControls) button.disabled = busy;
     remove.disabled = busy || !revision || !selected;
     add.disabled = reload.disabled = busy;
     for (const button of navigation) button.disabled = busy;
@@ -151,6 +162,46 @@ function client() {
       syncControls();
     }
   }
+  for (const button of authorControls) {
+    button.addEventListener('click', () => {
+      const mark = button.dataset.authorMark;
+      let start = authorField.selectionStart;
+      let end = authorField.selectionEnd;
+      const value = authorField.value;
+      if (mark === 'member') {
+        if (start === end) {
+          status.textContent = 'Select the author’s name first.';
+          authorField.focus();
+          return;
+        }
+        const selection = value.slice(start,end);
+        if (value.slice(start-2,start) === '[[' && value.slice(end,end+2) === ']]') {
+          authorField.setRangeText(selection,start-2,end+2,'select');
+        } else if (selection.startsWith('[[') && selection.endsWith(']]')) {
+          authorField.setRangeText(selection.slice(2,-2),start,end,'select');
+        } else {
+          authorField.setRangeText('[[' + selection + ']]',start,end,'select');
+        }
+      } else {
+        if (end === start && (end === 0 || /\s|,/.test(value[end-1]))) {
+          status.textContent = 'Select the author’s name or place the cursor immediately after it.';
+          authorField.focus();
+          return;
+        }
+        if (value.slice(end-2,end) === ']]') end -= 2;
+        let markEnd = end;
+        while ('†‡*'.includes(value[markEnd] || ' ')) markEnd++;
+        let markStart = end;
+        while (markStart > 0 && '†‡*'.includes(value[markStart-1])) markStart--;
+        const marks = value.slice(markStart,markEnd);
+        const next = marks.includes(mark) ? marks.replaceAll(mark,'') : marks + mark;
+        authorField.setRangeText(next,markStart,markEnd,'end');
+      }
+      dirty = true;
+      status.textContent = '';
+      authorField.focus();
+    });
+  }
   form.addEventListener('input',()=>{dirty=true});
   form.elements.category.addEventListener('change',syncCategory);
   form.addEventListener('submit',event=>{event.preventDefault();if(!busy) publish(false)});
@@ -208,7 +259,13 @@ small,#current-cover{display:block;color:#425d70;overflow-wrap:anywhere}fieldset
 <form>
 <label id="entry-category" hidden>Presentation type<select name="category"><option value="peer">Peer-reviewed</option><option value="prep">Under Review &amp; In Preparation</option><option value="book">Book Chapters</option><optgroup label="Talks &amp; Presentations"><option value="invited">Conference Invited Talks</option><option value="seminars">Seminars, Colloquiums, Workshops, and Schools</option><option value="contributed">Contributed Talks</option></optgroup></select></label>
 <label>Title<input name="title" required maxlength="600"></label>
-<label>Authors<textarea name="authors" maxlength="4000"></textarea></label>
+<label>Authors<textarea name="authors" maxlength="4000" aria-describedby="author-format-help"></textarea></label>
+<div class="actions" role="group" aria-label="Author formatting">
+<button type="button" data-author-mark="member"><b>Lab member</b></button>
+<button type="button" data-author-mark="†">† First author</button>
+<button type="button" data-author-mark="*">* Corresponding author</button>
+</div>
+<small id="author-format-help">Select a name to mark it. [[Name]] appears in bold. † and * appear as superscripts.</small>
 <label data-talk-field hidden>Event<input name="event" maxlength="600"></label>
 <label><span id="venue-label">Journal or citation details</span><input name="venue" maxlength="600"></label>
 <label data-talk-field hidden>Organizer<input name="organizer" maxlength="600"></label>
