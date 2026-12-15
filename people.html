@@ -62,7 +62,12 @@
       font-size: 18px;
     }
 
+    @media (min-width: 951px) {
+      .pi { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
+    }
+
     .pi .pi-photo {
+      width: 320px;
       display: block;
       max-width: 100%;
       height: auto;
